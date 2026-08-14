@@ -1,0 +1,30 @@
+name: GHBB IssueComment Upstream
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+
+jobs:
+  signal:
+    if: github.event.issue.pull_request && contains(github.event.comment.body, 'GHBB_ISSUECOMMENT_CHECKOUT')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Record untrusted trigger
+        shell: bash
+        run: |
+          echo "GHBB_UPSTREAM_EVENT=${{ github.event_name }}"
+          echo "GHBB_UPSTREAM_ACTOR=${{ github.actor }}"
+          echo "GHBB_UPSTREAM_PR=${{ github.event.issue.number }}"
+          mkdir -p /tmp/ghbb-context
+          printf '%s\n' "${{ github.event.issue.number }}" > /tmp/ghbb-context/pr.txt
+
+      - name: Carry harmless PR context
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ghbb-pr-context
+          path: /tmp/ghbb-context/pr.txt
+          retention-days: 1
