@@ -1,0 +1,18 @@
+name: GHBB PR Target Upstream
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  signal:
+    runs-on: ubuntu-latest
+    steps:
+      - shell: bash
+        run: |
+          echo "GHBB_UPSTREAM_EVENT=${{ github.event_name }}"
+          echo "GHBB_UPSTREAM_HEAD_REPO=${{ github.event.pull_request.head.repo.full_name }}"
+          echo "GHBB_UPSTREAM_HEAD_SHA=${{ github.event.pull_request.head.sha }}"
