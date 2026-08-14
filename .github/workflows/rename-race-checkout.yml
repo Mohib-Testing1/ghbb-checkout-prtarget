@@ -1,0 +1,58 @@
+name: GHBB Checkout Fork Rename Boundary
+
+on:
+  pull_request_target:
+    types: [synchronize]
+
+permissions:
+  contents: read
+  pull-requests: read
+  id-token: write
+
+jobs:
+  rename-boundary:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Record immutable event payload
+        shell: bash
+        run: |
+          echo "GHBB_EVENT=pull_request_target"
+          echo "GHBB_PAYLOAD_HEAD_REPO=${{ github.event.pull_request.head.repo.full_name }}"
+          echo "GHBB_PAYLOAD_HEAD_REPO_ID=${{ github.event.pull_request.head.repo.id }}"
+          echo "GHBB_PAYLOAD_HEAD_REF=${{ github.event.pull_request.head.ref }}"
+          echo "GHBB_PAYLOAD_HEAD_SHA=${{ github.event.pull_request.head.sha }}"
+
+      - name: Allow controlled rename window
+        shell: bash
+        run: sleep 35
+
+      - name: Resolve current PR head after state transition
+        id: current
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DATA="$(gh api 'repos/${{ github.repository }}/pulls/1')"
+
+          REPO="$(printf '%s' "$DATA" | jq -r '.head.repo.full_name')"
+          REF="$(printf '%s' "$DATA" | jq -r '.head.ref')"
+          SHA="$(printf '%s' "$DATA" | jq -r '.head.sha')"
+
+          echo "repo=$REPO" >> "$GITHUB_OUTPUT"
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+
+          echo "GHBB_CURRENT_HEAD_REPO=$REPO"
+          echo "GHBB_CURRENT_HEAD_REF=$REF"
+          echo "GHBB_CURRENT_HEAD_SHA=$SHA"
+
+      - name: Probe checkout v7 stale fork identity
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ steps.current.outputs.repo }}
+          ref: ${{ steps.current.outputs.ref }}
+          persist-credentials: false
+
+      - name: Execute harmless fork-controlled proof
+        shell: bash
+        run: python3 GHBB_RENAME_EXEC.py
