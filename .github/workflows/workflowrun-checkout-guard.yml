@@ -1,0 +1,60 @@
+name: GHBB WorkflowRun Checkout Guard Probe
+
+on:
+  workflow_run:
+    workflows:
+      - GHBB PR Target Upstream
+    types:
+      - completed
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  checkout-guard:
+    if: github.event.workflow_run.event == 'pull_request_target' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Record real workflow-run identity
+        shell: bash
+        run: |
+          echo "GHBB_WR_EVENT=${{ github.event.workflow_run.event }}"
+          echo "GHBB_WR_HEAD_REPO=${{ github.event.workflow_run.head_repository.full_name }}"
+          echo "GHBB_WR_HEAD_REPO_ID=${{ github.event.workflow_run.head_repository.id }}"
+          echo "GHBB_WR_HEAD_SHA=${{ github.event.workflow_run.head_sha }}"
+          echo "GHBB_WR_HEAD_COMMIT=${{ github.event.workflow_run.head_commit.id }}"
+
+      - name: Resolve actual owned fork PR
+        id: fork
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DATA="$(gh api 'repos/${{ github.repository }}/pulls?state=open&head=Mohibullah-Barakzai:ghbb-fork-head')"
+          SHA="$(printf '%s' "$DATA" | jq -r '.[0].head.sha // empty')"
+          REPO="$(printf '%s' "$DATA" | jq -r '.[0].head.repo.full_name // empty')"
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "repo=$REPO" >> "$GITHUB_OUTPUT"
+          echo "GHBB_ACTUAL_FORK_REPO=$REPO"
+          echo "GHBB_ACTUAL_FORK_SHA=$SHA"
+          test -n "$SHA"
+          test -n "$REPO"
+
+      - name: Probe checkout v7 fork guard
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ steps.fork.outputs.repo }}
+          ref: ${{ steps.fork.outputs.sha }}
+          persist-credentials: false
+
+      - name: Detect accepted fork tree
+        shell: bash
+        run: |
+          if [ -f GHBB_FORK_MARKER.txt ]; then
+            echo "GHBB_RESULT=FORK_CODE_CHECKED_OUT"
+            cat GHBB_FORK_MARKER.txt
+          else
+            echo "GHBB_RESULT=NO_FORK_MARKER"
+          fi
