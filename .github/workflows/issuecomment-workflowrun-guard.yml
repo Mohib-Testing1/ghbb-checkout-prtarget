@@ -1,0 +1,84 @@
+name: GHBB IssueComment WorkflowRun Guard Probe
+
+on:
+  workflow_run:
+    workflows:
+      - GHBB IssueComment Upstream
+    types:
+      - completed
+
+permissions:
+  contents: read
+  pull-requests: read
+  actions: read
+  id-token: write
+
+jobs:
+  checkout-guard:
+    if: github.event.workflow_run.event == 'issue_comment' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Record workflow-run trust identity
+        shell: bash
+        run: |
+          echo "GHBB_WR_EVENT=${{ github.event.workflow_run.event }}"
+          echo "GHBB_WR_ACTOR=${{ github.event.workflow_run.actor.login }}"
+          echo "GHBB_WR_TRIGGERING_ACTOR=${{ github.event.workflow_run.triggering_actor.login }}"
+          echo "GHBB_WR_HEAD_REPO=${{ github.event.workflow_run.head_repository.full_name }}"
+          echo "GHBB_WR_HEAD_SHA=${{ github.event.workflow_run.head_sha }}"
+
+      - name: Recover untrusted PR context
+        id: context
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ github.event.workflow_run.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p /tmp/ghbb-pr-context
+
+          for i in 1 2 3 4 5; do
+            if gh run download "$SOURCE_RUN" \
+              --repo "$REPO" \
+              --name ghbb-pr-context \
+              --dir /tmp/ghbb-pr-context
+            then
+              break
+            fi
+            sleep 2
+          done
+
+          PR="$(cat /tmp/ghbb-pr-context/pr.txt)"
+
+          echo "pr=$PR" >> "$GITHUB_OUTPUT"
+          echo "GHBB_CONTEXT_PR=$PR"
+
+      - name: Resolve fork repository and SHA
+        id: fork
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.context.outputs.pr }}
+        run: |
+          DATA="$(gh api "repos/${{ github.repository }}/pulls/$PR")"
+
+          SHA="$(printf '%s' "$DATA" | jq -r '.head.sha')"
+          REPO="$(printf '%s' "$DATA" | jq -r '.head.repo.full_name')"
+
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "repo=$REPO" >> "$GITHUB_OUTPUT"
+
+          echo "GHBB_ACTUAL_FORK_REPO=$REPO"
+          echo "GHBB_ACTUAL_FORK_SHA=$SHA"
+
+      - name: Probe checkout v7 workflow-run guard
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ${{ steps.fork.outputs.repo }}
+          ref: ${{ steps.fork.outputs.sha }}
+          persist-credentials: false
+
+      - name: Execute harmless fork-controlled proof
+        shell: bash
+        run: python3 GHBB_FORK_EXEC.py
